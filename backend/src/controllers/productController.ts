@@ -1,0 +1,243 @@
+import type { Request, Response } from "express";
+import Product from "../models/Product.js";
+import mongoose from "mongoose";
+
+const allowedFields = [
+  "name",
+  "description",
+  "price",
+  "costPrice",
+  "stock",
+  "category",
+  "lowStockThreshold",
+] as const;
+
+export const createProduct = async (req: Request, res: Response) => {
+  try {
+    const productDetail = req.body;
+
+    const newProduct = await Product.create({
+      name: productDetail.name,
+      sku: productDetail.sku,
+      stock: productDetail.stock,
+      category: productDetail.category,
+      costPrice: productDetail.costPrice,
+      price: productDetail.price,
+      lowStockThreshold: productDetail.lowStockThreshold,
+      description: productDetail.description,
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: newProduct,
+    });
+  } catch (error) {
+    if (error instanceof mongoose.Error.ValidationError) {
+      return res.status(400).json({
+        success: false,
+        error: "Validation Error",
+        message: error.message,
+      });
+    }
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === 11000
+    ) {
+      const keyValue =
+        "keyValue" in error &&
+        typeof error.keyValue === "object" &&
+        error.keyValue !== null
+          ? error.keyValue
+          : {};
+
+      const duplicateField = Object.keys(keyValue)[0] ?? "field";
+
+      return res.status(409).json({
+        success: false,
+        error: "Duplicate Value Error",
+        message: `A product with that ${duplicateField} already exists.`,
+      });
+    }
+
+    console.error("Error creating product:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Server Error",
+      message: "An unexpected error occurred while creating the product.",
+    });
+  }
+};
+
+export const getProducts = async (req: Request, res: Response) => {
+  try {
+    const products = await Product.find({ isActive: true });
+    return res.status(200).json({
+      success: true,
+      result: products,
+    });
+  } catch (error) {
+    console.error("Error fetching  product:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Server Error",
+      message: "An unexpected error occurred while fetching products.",
+    });
+  }
+};
+
+export const getProductById = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    const product = await Product.findOne({
+      _id: id,
+      isActive: true,
+    });
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      result: product,
+    });
+  } catch (error) {
+    console.error("Error fetching  product:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Server Error",
+      message: "An unexpected error occurred while fetching the product.",
+    });
+  }
+};
+
+export const updateProductById = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+    const productDetail = req.body;
+    const updates: Record<string, unknown> = {};
+
+    if (typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    if (
+      productDetail === null ||
+      typeof productDetail !== "object" ||
+      Array.isArray(productDetail)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a JSON object",
+      });
+    }
+
+    for (const field of allowedFields) {
+      if (Object.hasOwn(productDetail, field)) {
+        updates[field] = productDetail[field];
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid fields provided for update",
+      });
+    }
+
+    const updatedProduct = await Product.findOneAndUpdate(
+      { _id: id, isActive: true },
+      updates,
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
+
+    if (!updatedProduct) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      result: updatedProduct,
+    });
+  } catch (error) {
+    if (error instanceof mongoose.Error.ValidationError) {
+      return res.status(400).json({
+        success: false,
+        error: "Validation Error",
+        message: error.message,
+      });
+    }
+    console.error("Error updating  product:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Server Error",
+      message: "An unexpected error occurred while updating the product.",
+    });
+  }
+};
+
+export const deleteProductById = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+    if (typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    const deletedProduct = await Product.findOneAndUpdate(
+      { _id: id, isActive: true },
+      { isActive: false },
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
+
+    if (!deletedProduct) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Product deactivated successfully",
+      result: deletedProduct,
+    });
+  } catch (error) {
+    console.error("Error deleting product:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Server Error",
+      message: "An unexpected error occurred while deleting the product.",
+    });
+  }
+};

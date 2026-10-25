@@ -1,0 +1,33 @@
+import "dotenv/config";
+import express from "express";
+import connectDB from "./config/db.js";
+import productRoutes from "./routes/productRoutes.js";
+
+const PORT = process.env.PORT
+
+const app = express();
+app.use(express.json());
+
+
+app.get("/api/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "API is running",
+  });
+});
+
+app.use("/api/products", productRoutes);
+
+try {
+  await connectDB();
+  app.listen(PORT, async () => {
+    console.log(`App is running on PORT ${PORT}`);
+  });
+} catch (error) {
+  if (error instanceof Error) {
+    console.error(`Database connection error: ${error.message}`);
+  } else {
+    console.error("Unknown database connection error", error);
+  }
+  process.exit(1);
+}
