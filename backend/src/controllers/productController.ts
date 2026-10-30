@@ -73,9 +73,71 @@ export const createProduct = async (req: Request, res: Response) => {
 
 export const getProducts = async (req: Request, res: Response) => {
   try {
-    const products = await Product.find({ isActive: true });
+    const rawPage = req.query.page;
+    const rawLimit = req.query.limit;
+    const search = req.query.search;
+
+    const page = rawPage === undefined ? 1 : Number(rawPage);
+    const requestedLimit = rawLimit === undefined ? 10 : Number(rawLimit);
+
+    if (
+      typeof page !== "number" ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      !Number.isFinite(page)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Page must be a positive integer.",
+      });
+    }
+
+    if (
+      !Number.isInteger(requestedLimit) ||
+      requestedLimit < 1 ||
+      !Number.isFinite(requestedLimit)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Limit must be a positive integer.",
+      });
+    }
+
+    const limit = Math.min(10, requestedLimit);
+    const skip = (page - 1) * limit;
+
+    const queryFilter: mongoose.QueryFilter<typeof Product> = {
+      isActive: true,
+    };
+
+    if (typeof search === "string" && search.trim() !== "") {
+      const escapedSearch = search
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      const searchRegex = { $regex: escapedSearch, $options: "i" };
+      queryFilter.$or = [{ name: searchRegex }, { sku: searchRegex }];
+    }
+
+    const totalProducts = await Product.countDocuments(queryFilter);
+
+    const products = await Product.find(queryFilter)
+      .sort({ _id: 1 })
+      .skip(skip)
+      .limit(limit);
+
+    const totalPages = Math.ceil(totalProducts / limit);
+
     return res.status(200).json({
       success: true,
+      pagination: {
+        currentPage: page,
+        limit,
+        totalProducts,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1 && totalPages > 0,
+      },
       result: products,
     });
   } catch (error) {
