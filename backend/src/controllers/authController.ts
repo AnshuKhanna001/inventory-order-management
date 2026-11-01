@@ -1,11 +1,13 @@
 import type { Request, Response } from "express";
 import Customer from "../models/Customer.js";
+import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import { validateRegistration } from "../validators/authValidator.js";
+import { validateRegistration , validateLogin } from "../validators/authValidator.js";
 import {
   normalizeName,
   normalizeEmail,
   hashPassword,
+  comparePassword
 } from "../utils/authUtils.js";
 
 export const userRegistration = async (req: Request, res: Response) => {
@@ -93,6 +95,86 @@ export const userRegistration = async (req: Request, res: Response) => {
       success: false,
       error: "Server Error",
       message: "An unexpected error occurred while creating the customer.",
+    });
+  }
+};
+
+
+export const userLogin = async (req: Request, res: Response) => {
+  try {
+    const validation = validateLogin(req.body);
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: validation.message,
+      });
+    }
+
+    const { email: rawEmail, password } = validation.data;
+
+    const email = normalizeEmail(rawEmail);
+    const customer = await Customer.findOne({ email });
+
+    if (!customer) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email or password.",
+      });
+    }
+
+    const isPasswordValid = await comparePassword(
+      password,
+      customer.password,
+    );
+
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email or password.",
+      });
+    }
+
+    const jwtSecret = process.env.JWT_SECRET;
+
+    if (!jwtSecret) {
+      console.error("JWT_SECRET is not configured.");
+
+      return res.status(500).json({
+        success: false,
+        message: "Server configuration error.",
+      });
+    }
+
+    const token = jwt.sign(
+      {
+        sub: customer._id.toString(),
+      },
+      jwtSecret,
+      {
+        expiresIn: (process.env.JWT_EXPIRES_IN ||
+          "1d") as NonNullable<jwt.SignOptions["expiresIn"]>,
+      },
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Login successful.",
+      data: {
+        token,
+        customer: {
+          id: customer._id,
+          name: customer.name,
+          email: customer.email,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Error during customer login:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "An unexpected error occurred during login.",
     });
   }
 };
