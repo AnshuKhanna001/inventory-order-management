@@ -3,6 +3,7 @@ import express from "express";
 import connectDB from "./config/db.js";
 import productRoutes from "./routes/productRoutes.js";
 import authRouter from "./routes/authRoutes.js";
+import orderRouter from "./routes/orderRoutes.js";
 
 const PORT = process.env.PORT
 
@@ -19,6 +20,7 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/products", productRoutes);
+app.use("/api/order",orderRouter);
 
 try {
   await connectDB();
