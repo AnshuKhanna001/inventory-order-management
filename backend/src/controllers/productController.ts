@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import Product from "../models/Product.js";
 import mongoose from "mongoose";
+import { pagination } from "../utils/pagination.js";
 
 const allowedFields = [
   "name",
@@ -77,34 +78,27 @@ export const getProducts = async (req: Request, res: Response) => {
     const rawLimit = req.query.limit;
     const search = req.query.search;
 
+    if (
+      (rawPage !== undefined && typeof rawPage !== "string") ||
+      (rawLimit !== undefined && typeof rawLimit !== "string")
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Page and limit must be single values.",
+      });
+    }
+
     const page = rawPage === undefined ? 1 : Number(rawPage);
     const requestedLimit = rawLimit === undefined ? 10 : Number(rawLimit);
 
-    if (
-      typeof page !== "number" ||
-      !Number.isInteger(page) ||
-      page < 1 ||
-      !Number.isFinite(page)
-    ) {
+    const response = pagination(page, requestedLimit);
+
+    if (!response.success) {
       return res.status(400).json({
         success: false,
-        message: "Page must be a positive integer.",
+        message: response.message,
       });
     }
-
-    if (
-      !Number.isInteger(requestedLimit) ||
-      requestedLimit < 1 ||
-      !Number.isFinite(requestedLimit)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Limit must be a positive integer.",
-      });
-    }
-
-    const limit = Math.min(10, requestedLimit);
-    const skip = (page - 1) * limit;
 
     const queryFilter: mongoose.QueryFilter<typeof Product> = {
       isActive: true,
@@ -123,20 +117,20 @@ export const getProducts = async (req: Request, res: Response) => {
 
     const products = await Product.find(queryFilter)
       .sort({ _id: 1 })
-      .skip(skip)
-      .limit(limit);
+      .skip(response.data.skip)
+      .limit(response.data.limit);
 
-    const totalPages = Math.ceil(totalProducts / limit);
+    const totalPages = Math.ceil(totalProducts / response.data.limit);
 
     return res.status(200).json({
       success: true,
       pagination: {
-        currentPage: page,
-        limit,
+        currentPage: response.data.page,
+        limit: response.data.limit,
         totalProducts,
         totalPages,
-        hasNextPage: page < totalPages,
-        hasPreviousPage: page > 1 && totalPages > 0,
+        hasNextPage: response.data.page < totalPages,
+        hasPreviousPage: response.data.page > 1 && totalPages > 0,
       },
       result: products,
     });

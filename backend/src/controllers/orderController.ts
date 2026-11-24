@@ -1,6 +1,16 @@
 import type { Request, Response } from "express";
-import { orderPreviewValidator } from "../validators/orderValidator.js";
+import {
+  orderPreviewValidator,
+  orderConfirmValidator,
+} from "../validators/orderValidator.js";
+import mongoose from "mongoose";
 import Product from "../models/Product.js";
+import OrderModel from "../models/Order.js";
+import Customer from "../models/Customer.js";
+import { pagination } from "../utils/pagination.js";
+
+class OrderConflictError extends Error {}
+class OrderAuthenticationError extends Error {}
 
 export const orderPreview = async (req: Request, res: Response) => {
   try {
@@ -89,6 +99,292 @@ export const orderPreview = async (req: Request, res: Response) => {
       success: false,
       message:
         "An unexpected error occurred while generating the order preview.",
+    });
+  }
+};
+
+export const orderConfirm = async (req: Request, res: Response) => {
+  let session: mongoose.ClientSession | undefined;
+  try {
+    const validation = orderConfirmValidator(req.body);
+    const customerId = req.customerId;
+
+    if (!customerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication is required.",
+      });
+    }
+
+    if (!validation.success) {
+      return res.status(400).json({
+        success: false,
+        message: validation.message,
+      });
+    }
+
+    const items = validation.data.items;
+    const productIds = items.map((item) => {
+      return item.productId;
+    });
+
+    if (!mongoose.isObjectIdOrHexString(customerId)) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid authentication token.",
+      });
+    }
+    const customerObjectId = new mongoose.Types.ObjectId(customerId);
+
+    const activeSession = await mongoose.startSession();
+    session = activeSession;
+
+    const order = await activeSession.withTransaction(async () => {
+      const customer =
+        await Customer.findById(customerObjectId).session(activeSession);
+      if (!customer) {
+        throw new OrderAuthenticationError(
+          "Customer account no longer exists.",
+        );
+      }
+
+      const products = await Product.find({
+        _id: { $in: productIds },
+        isActive: true,
+      })
+        .select("_id name price stock")
+        .session(activeSession);
+
+      if (products.length !== productIds.length) {
+        throw new OrderConflictError("One or more products are unavailable.");
+      }
+
+      const productsById = new Map(
+        products.map((product) => [product._id.toString(), product]),
+      );
+
+      for (const item of items) {
+        const product = productsById.get(item.productId);
+        if (!product) {
+          throw new OrderConflictError(
+            "One or more products are unavailable. Please generate a new preview.",
+          );
+        }
+
+        if (product.price !== item.expectedPrice) {
+          throw new OrderConflictError(
+            "Product price has changed. Please generate a new preview.",
+          );
+        }
+
+        if (product.stock < item.acceptedQuantity) {
+          throw new OrderConflictError(
+            "Insufficient stock available. Please generate a new preview.",
+          );
+        }
+      }
+
+      const orderItems = items.map((item) => {
+        const product = productsById.get(item.productId)!;
+
+        return {
+          product: product._id,
+          productName: product.name,
+          requestedQuantity: item.requestedQuantity,
+          quantity: item.acceptedQuantity,
+          price: product.price,
+        };
+      });
+
+      const totalAmount = orderItems.reduce(
+        (total, item) => total + item.price * item.quantity,
+        0,
+      );
+
+      for (const item of items) {
+        const stockUpdate = await Product.updateOne(
+          {
+            _id: item.productId,
+            isActive: true,
+            price: item.expectedPrice,
+            stock: { $gte: item.acceptedQuantity },
+          },
+          {
+            $inc: {
+              stock: -item.acceptedQuantity,
+            },
+          },
+          { session: activeSession },
+        );
+
+        if (stockUpdate.matchedCount !== 1) {
+          throw new OrderConflictError(
+            "Product availability has changed. Please generate a new preview.",
+          );
+        }
+      }
+
+      const createdOrders = await OrderModel.create(
+        [
+          {
+            customer: customerObjectId,
+            items: orderItems,
+            totalAmount,
+            status: "pending",
+          },
+        ],
+        { session: activeSession },
+      );
+
+      const createdOrder = createdOrders[0];
+
+      return createdOrder;
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Order placed successfully.",
+      data: order,
+    });
+  } catch (error) {
+    console.error("Order confirmation error:", error);
+
+    if (error instanceof OrderConflictError) {
+      return res.status(409).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    if (error instanceof OrderAuthenticationError) {
+      return res.status(401).json({
+        success: false,
+        message: error.message,
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      message: "An unexpected error occurred while confirming the order.",
+    });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+};
+
+export const getOrdersByCustomerId = async (req: Request, res: Response) => {
+  try {
+    const rawPage = req.query.page;
+    const rawLimit = req.query.limit;
+
+    if (
+      (rawPage !== undefined && typeof rawPage !== "string") ||
+      (rawLimit !== undefined && typeof rawLimit !== "string")
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Page and limit must be single values.",
+      });
+    }
+
+    const requestedPage = rawPage === undefined ? 1 : Number(rawPage);
+    const requestedLimit = rawLimit === undefined ? 10 : Number(rawLimit);
+
+    const customerId = req.customerId;
+    if (!customerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication is required.",
+      });
+    }
+
+    const response = pagination(requestedPage, requestedLimit);
+    if (!response.success) {
+      return res.status(400).json({
+        success: false,
+        message: response.message,
+      });
+    }
+
+    const totalOrders = await OrderModel.countDocuments({
+      customer: customerId,
+    });
+
+    const totalPages = Math.ceil(totalOrders / response.data.limit);
+
+    const customerOrders = await OrderModel.find({
+      customer: customerId,
+    })
+      .sort({ createdAt: -1 })
+      .skip(response.data.skip)
+      .limit(response.data.limit);
+
+    return res.status(200).json({
+      success: true,
+      pagination: {
+        currentPage: response.data.page,
+        limit: response.data.limit,
+        totalOrders,
+        totalPages,
+        hasNextPage: response.data.page < totalPages,
+        hasPreviousPage: response.data.page > 1 && totalPages > 0,
+      },
+      result: customerOrders,
+    });
+  } catch (error) {
+    console.error("Error fetching  order:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Server Error",
+      message: "An unexpected error occurred while fetching order.",
+    });
+  }
+};
+
+export const getOrderById = async (req: Request, res: Response) => {
+  try {
+    const customerId = req.customerId;
+    const orderId = req.params.id;
+
+    if (!customerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication is required.",
+      });
+    }
+
+    if (!orderId || !mongoose.isObjectIdOrHexString(orderId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order ID.",
+      });
+    }
+
+    const order = await OrderModel.findOne({
+      _id: orderId,
+      customer: customerId,
+    });
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Order fetched successfully.",
+      data: order,
+    });
+  } catch (error) {
+    console.error("Error fetching order:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "An unexpected error occurred while fetching the order.",
     });
   }
 };

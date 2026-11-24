@@ -20,7 +20,7 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/products", productRoutes);
-app.use("/api/order",orderRouter);
+app.use("/api/orders",orderRouter);
 
 try {
   await connectDB();
