@@ -11,6 +11,7 @@ import { pagination } from "../utils/pagination.js";
 
 class OrderConflictError extends Error {}
 class OrderAuthenticationError extends Error {}
+class MissingOrderProductError extends Error {}
 
 export const orderPreview = async (req: Request, res: Response) => {
   try {
@@ -385,6 +386,216 @@ export const getOrderById = async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "An unexpected error occurred while fetching the order.",
+    });
+  }
+};
+
+export const cancelOrder = async (req: Request, res: Response) => {
+  let session: mongoose.ClientSession | undefined;
+  try {
+    const customerId = req.customerId;
+    const orderId = req.params.id;
+
+    if (!customerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication is required.",
+      });
+    }
+
+    if (!orderId || !mongoose.isObjectIdOrHexString(orderId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order ID.",
+      });
+    }
+
+    const activeSession = await mongoose.startSession();
+    session = activeSession;
+
+    const result = await activeSession.withTransaction(async () => {
+      const cancelledOrder = await OrderModel.findOneAndUpdate(
+        {
+          _id: orderId,
+          customer: customerId,
+          status: { $in: ["pending", "processing"] },
+        },
+        {
+          $set: { status: "cancelled" },
+        },
+        {
+          new: true,
+          session: activeSession,
+        },
+      );
+
+      if (!cancelledOrder) {
+        const existingOrder = await OrderModel.findOne({
+          _id: orderId,
+          customer: customerId,
+        }).session(activeSession);
+
+        if (!existingOrder) {
+          return { type: "notFound" as const };
+        }
+
+        return { type: "conflict" as const };
+      }
+
+      for (const item of cancelledOrder.items) {
+        const stockUpdate = await Product.updateOne(
+          {
+            _id: item.product,
+          },
+          {
+            $inc: {
+              stock: item.quantity,
+            },
+          },
+          {
+            session: activeSession,
+          },
+        );
+
+        if (stockUpdate.matchedCount !== 1) {
+          throw new MissingOrderProductError(
+            "A product associated with this order no longer exists.",
+          );
+        }
+      }
+
+      return {
+        type: "cancelled" as const,
+        order: cancelledOrder,
+      };
+    });
+
+    if (result?.type === "notFound") {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found.",
+      });
+    }
+
+    if (result?.type === "conflict") {
+      return res.status(409).json({
+        success: false,
+        message: "This order cannot be cancelled in its current status.",
+      });
+    }
+
+    if (!result || result.type !== "cancelled") {
+      throw new Error("Order cancellation transaction failed.");
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Order cancelled successfully.",
+      data: result.order,
+    });
+  } catch (error) {
+    if (error instanceof MissingOrderProductError) {
+      return res.status(409).json({
+        success: false,
+        message: "Unable to cancel this order because a product is missing.",
+      });
+    }
+
+    console.error("Error cancelling order:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "An unexpected error occurred while cancelling the order.",
+    });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+};
+
+export const updateOrderStatus = async (req: Request, res: Response) => {
+  try {
+    const orderId = req.params.id;
+    const status = req.body?.status;
+
+    if (!orderId || !mongoose.isObjectIdOrHexString(orderId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order ID.",
+      });
+    }
+
+    const allowedStatuses = [
+      "processing",
+      "shipped",
+      "delivered",
+    ];
+
+    if (
+      typeof status !== "string" ||
+      !allowedStatuses.includes(status)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order status.",
+      });
+    }
+
+    const order = await OrderModel.findById(orderId);
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found.",
+      });
+    }
+
+    const allowedTransitions: Record<string, string[]> = {
+      pending: ["processing"],
+      processing: ["shipped"],
+      shipped: ["delivered"],
+    };
+
+    if (!allowedTransitions[order.status]?.includes(status)) {
+      return res.status(409).json({
+        success: false,
+        message: `Cannot change order status from ${order.status} to ${status}.`,
+      });
+    }
+
+    const updatedOrder = await OrderModel.findOneAndUpdate(
+      {
+        _id: orderId,
+        status: order.status,
+      },
+      {
+        $set: { status },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
+
+    if (!updatedOrder) {
+      return res.status(409).json({
+        success: false,
+        message: "Order status has changed. Please try again.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Order status updated successfully.",
+      data: updatedOrder,
+    });
+  } catch (error) {
+    console.error("Order status update error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "An unexpected error occurred while updating order status.",
     });
   }
 };
