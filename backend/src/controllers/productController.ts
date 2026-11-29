@@ -9,7 +9,6 @@ const allowedFields = [
   "description",
   "price",
   "costPrice",
-  "stock",
   "category",
   "lowStockThreshold",
 ] as const;
@@ -19,6 +18,104 @@ export const createProduct = async (req: Request, res: Response) => {
 
   try {
     const productDetail = req.body;
+
+    if (
+      !productDetail ||
+      typeof productDetail !== "object" ||
+      Array.isArray(productDetail)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a JSON object.",
+      });
+    }
+
+    const allowedFields = [
+      "name",
+      "sku",
+      "description",
+      "price",
+      "costPrice",
+      "stock",
+      "category",
+      "lowStockThreshold",
+    ];
+
+    const unknownFields = Object.keys(productDetail).filter(
+      (field) => !allowedFields.includes(field),
+    );
+
+    if (unknownFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Request contains unsupported fields.",
+        fields: unknownFields,
+      });
+    }
+
+    const errors: string[] = [];
+
+    if (typeof productDetail.name !== "string" || !productDetail.name.trim()) {
+      errors.push("Name is required.");
+    }
+
+    if (typeof productDetail.sku !== "string" || !productDetail.sku.trim()) {
+      errors.push("SKU is required.");
+    }
+
+    if (
+      typeof productDetail.category !== "string" ||
+      !productDetail.category.trim()
+    ) {
+      errors.push("Category is required.");
+    }
+
+    if (
+      typeof productDetail.price !== "number" ||
+      !Number.isFinite(productDetail.price) ||
+      productDetail.price < 0
+    ) {
+      errors.push("Price must be a valid non-negative number.");
+    }
+
+    if (
+      productDetail.costPrice !== undefined &&
+      (typeof productDetail.costPrice !== "number" ||
+        !Number.isFinite(productDetail.costPrice) ||
+        productDetail.costPrice < 0)
+    ) {
+      errors.push("Cost price must be a valid non-negative number.");
+    }
+
+    if (
+      productDetail.stock !== undefined &&
+      (!Number.isSafeInteger(productDetail.stock) || productDetail.stock < 0)
+    ) {
+      errors.push("Stock must be a non-negative integer.");
+    }
+
+    if (
+      productDetail.lowStockThreshold !== undefined &&
+      (!Number.isSafeInteger(productDetail.lowStockThreshold) ||
+        productDetail.lowStockThreshold < 0)
+    ) {
+      errors.push("Low stock threshold must be a non-negative integer.");
+    }
+
+    if (
+      productDetail.description !== undefined &&
+      typeof productDetail.description !== "string"
+    ) {
+      errors.push("Description must be a string.");
+    }
+
+    if (errors.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed.",
+        errors,
+      });
+    }
 
     const activeSession = await mongoose.startSession();
     session = activeSession;
@@ -42,10 +139,7 @@ export const createProduct = async (req: Request, res: Response) => {
 
       const product = createdProduct[0];
       if (!product) {
-        return res.status(500).json({
-          success: false,
-          message: "Failed to create product",
-        });
+        throw new Error("Failed to create product.");
       }
 
       if (product.stock > 0) {
@@ -250,6 +344,19 @@ export const updateProductById = async (req: Request, res: Response) => {
       });
     }
 
+    const unknownFields = Object.keys(req.body).filter(
+      (field) =>
+        !allowedFields.includes(field as (typeof allowedFields)[number]),
+    );
+
+    if (unknownFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Request contains unsupported fields.",
+        fields: unknownFields,
+      });
+    }
+
     for (const field of allowedFields) {
       if (Object.hasOwn(productDetail, field)) {
         updates[field] = productDetail[field];
@@ -348,7 +455,30 @@ export const adjustProductStock = async (req: Request, res: Response) => {
   try {
     const customerId = req.customerId;
     const productId = req.params.id;
-    const { quantity, reason } = req.body;
+    const body = req.body;
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Request body must be a JSON object.",
+      });
+    }
+
+    const allowedFields = ["quantity", "reason"];
+
+    const unknownFields = Object.keys(body).filter(
+      (field) => !allowedFields.includes(field),
+    );
+
+    if (unknownFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Request contains unsupported fields.",
+        fields: unknownFields,
+      });
+    }
+
+    const { quantity, reason } = body;
 
     if (!customerId || !mongoose.isObjectIdOrHexString(customerId)) {
       return res.status(401).json({
@@ -392,7 +522,10 @@ export const adjustProductStock = async (req: Request, res: Response) => {
     session = activeSession;
 
     const result = await activeSession.withTransaction(async () => {
-      const product = await Product.findById(productId).session(activeSession);
+      const product = await Product.findOne({
+        _id: productId,
+        isActive: true,
+      }).session(activeSession);
 
       if (!product) {
         return { type: "notFound" as const };
@@ -413,6 +546,7 @@ export const adjustProductStock = async (req: Request, res: Response) => {
         {
           _id: productId,
           stock: previousStock,
+          isActive: true,
         },
         {
           $inc: {
@@ -444,9 +578,8 @@ export const adjustProductStock = async (req: Request, res: Response) => {
         session: activeSession,
       });
 
-      const updatedProduct = await Product.findById(productId).session(
-        activeSession,
-      );
+      const updatedProduct =
+        await Product.findById(productId).session(activeSession);
 
       return {
         type: "success" as const,

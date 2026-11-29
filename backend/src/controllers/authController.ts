@@ -114,7 +114,7 @@ export const userLogin = async (req: Request, res: Response) => {
     const { email: rawEmail, password } = validation.data;
 
     const email = normalizeEmail(rawEmail);
-    const customer = await Customer.findOne({ email });
+    const customer = await Customer.findOne({ email }).select("+password");;
 
     if (!customer) {
       return res.status(401).json({
