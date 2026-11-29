@@ -8,6 +8,7 @@ import Product from "../models/Product.js";
 import OrderModel from "../models/Order.js";
 import Customer from "../models/Customer.js";
 import { pagination } from "../utils/pagination.js";
+import InventoryMovementModel from "../models/InventoryMovement.js";
 
 class OrderConflictError extends Error {}
 class OrderAuthenticationError extends Error {}
@@ -238,6 +239,27 @@ export const orderConfirm = async (req: Request, res: Response) => {
       );
 
       const createdOrder = createdOrders[0];
+      if (!createdOrder) {
+        throw new Error("Order creation did not return a created order.");
+      }
+
+      const movementRecords = items.map((item) => {
+        const product = productsById.get(item.productId)!;
+
+        return {
+          product: product._id,
+          type: "sale" as const,
+          quantity: -item.acceptedQuantity,
+          previousStock: product.stock,
+          newStock: product.stock - item.acceptedQuantity,
+          performedBy: customerObjectId,
+          order: createdOrder._id,
+        };
+      });
+
+      await InventoryMovementModel.insertMany(movementRecords, {
+        session: activeSession,
+      });
 
       return createdOrder;
     });
@@ -249,6 +271,13 @@ export const orderConfirm = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("Order confirmation error:", error);
+
+    if (error instanceof Error) {
+      return res.status(409).json({
+        success: false,
+        message: error.message,
+      });
+    }
 
     if (error instanceof OrderConflictError) {
       return res.status(409).json({
@@ -442,27 +471,41 @@ export const cancelOrder = async (req: Request, res: Response) => {
         return { type: "conflict" as const };
       }
 
+      const movementRecords = [];
+
       for (const item of cancelledOrder.items) {
-        const stockUpdate = await Product.updateOne(
+        const previousProduct = await Product.findOneAndUpdate(
+          { _id: item.product },
+          { $inc: { stock: item.quantity } },
           {
-            _id: item.product,
-          },
-          {
-            $inc: {
-              stock: item.quantity,
-            },
-          },
-          {
+            new: false,
             session: activeSession,
           },
         );
 
-        if (stockUpdate.matchedCount !== 1) {
+        if (!previousProduct) {
           throw new MissingOrderProductError(
             "A product associated with this order no longer exists.",
           );
         }
+
+        const previousStock = previousProduct.stock;
+        const newStock = previousStock + item.quantity;
+
+        movementRecords.push({
+          product: previousProduct._id,
+          type: "cancellation" as const,
+          quantity: item.quantity,
+          previousStock,
+          newStock,
+          performedBy: new mongoose.Types.ObjectId(customerId),
+          order: cancelledOrder._id,
+        });
       }
+
+      await InventoryMovementModel.insertMany(movementRecords, {
+        session: activeSession,
+      });
 
       return {
         type: "cancelled" as const,
@@ -526,16 +569,9 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
       });
     }
 
-    const allowedStatuses = [
-      "processing",
-      "shipped",
-      "delivered",
-    ];
+    const allowedStatuses = ["processing", "shipped", "delivered"];
 
-    if (
-      typeof status !== "string" ||
-      !allowedStatuses.includes(status)
-    ) {
+    if (typeof status !== "string" || !allowedStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
         message: "Invalid order status.",

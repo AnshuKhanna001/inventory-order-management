@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import Product from "../models/Product.js";
 import mongoose from "mongoose";
 import { pagination } from "../utils/pagination.js";
+import InventoryMovementModel from "../models/InventoryMovement.js";
 
 const allowedFields = [
   "name",
@@ -14,18 +15,56 @@ const allowedFields = [
 ] as const;
 
 export const createProduct = async (req: Request, res: Response) => {
+  let session: mongoose.ClientSession | undefined;
+
   try {
     const productDetail = req.body;
 
-    const newProduct = await Product.create({
-      name: productDetail.name,
-      sku: productDetail.sku,
-      stock: productDetail.stock,
-      category: productDetail.category,
-      costPrice: productDetail.costPrice,
-      price: productDetail.price,
-      lowStockThreshold: productDetail.lowStockThreshold,
-      description: productDetail.description,
+    const activeSession = await mongoose.startSession();
+    session = activeSession;
+
+    const newProduct = await activeSession.withTransaction(async () => {
+      const createdProduct = await Product.create(
+        [
+          {
+            name: productDetail.name,
+            sku: productDetail.sku,
+            stock: productDetail.stock,
+            category: productDetail.category,
+            costPrice: productDetail.costPrice,
+            price: productDetail.price,
+            lowStockThreshold: productDetail.lowStockThreshold,
+            description: productDetail.description,
+          },
+        ],
+        { session: activeSession },
+      );
+
+      const product = createdProduct[0];
+      if (!product) {
+        return res.status(500).json({
+          success: false,
+          message: "Failed to create product",
+        });
+      }
+
+      if (product.stock > 0) {
+        await InventoryMovementModel.create(
+          [
+            {
+              product: product._id,
+              type: "initial_stock",
+              quantity: product.stock,
+              previousStock: 0,
+              newStock: product.stock,
+              performedBy: new mongoose.Types.ObjectId(req.customerId),
+            },
+          ],
+          { session: activeSession },
+        );
+      }
+
+      return product;
     });
 
     return res.status(201).json({
@@ -40,6 +79,7 @@ export const createProduct = async (req: Request, res: Response) => {
         message: error.message,
       });
     }
+
     if (
       typeof error === "object" &&
       error !== null &&
@@ -69,6 +109,10 @@ export const createProduct = async (req: Request, res: Response) => {
       error: "Server Error",
       message: "An unexpected error occurred while creating the product.",
     });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 
