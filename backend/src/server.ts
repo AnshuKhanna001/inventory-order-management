@@ -5,12 +5,22 @@ import productRoutes from "./routes/productRoutes.js";
 import authRouter from "./routes/authRoutes.js";
 import orderRouter from "./routes/orderRoutes.js";
 import adminOrderRouter from "./routes/adminOrderRouter.js";
+import { authLimiter } from "./middleware/rateLimiter.js";
+import cors from "cors";
+import { env } from "./config/env.js";
 
-const PORT = process.env.PORT
+const PORT = env.PORT;
 
 const app = express();
-app.use(express.json());
+app.use(
+  cors({
+    origin: env.FRONTEND_URL || "http://localhost:3000",
+    methods: ["GET", "POST", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
 
+app.use(express.json());
 
 app.get("/api/health", (req, res) => {
   res.status(200).json({
@@ -19,9 +29,9 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-app.use("/api/auth", authRouter);
+app.use("/api/auth", authLimiter, authRouter);
 app.use("/api/products", productRoutes);
-app.use("/api/orders",orderRouter);
+app.use("/api/orders", orderRouter);
 app.use("/api/admin/orders", adminOrderRouter);
 
 try {

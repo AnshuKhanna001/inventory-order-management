@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import Customer from "../models/Customer.js";
+import { env } from "../config/env.js";
 
 export const authMiddleware = async (
   req: Request,
@@ -27,7 +28,7 @@ export const authMiddleware = async (
     }
 
     const token = parts[1];
-    const jwtSecret = process.env.JWT_SECRET;
+    const jwtSecret = env.JWT_SECRET;
 
     if (!jwtSecret) {
       console.error("JWT_SECRET is not configured.");

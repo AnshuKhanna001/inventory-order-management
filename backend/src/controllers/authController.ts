@@ -2,13 +2,17 @@ import type { Request, Response } from "express";
 import Customer from "../models/Customer.js";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import { validateRegistration , validateLogin } from "../validators/authValidator.js";
+import {
+  validateRegistration,
+  validateLogin,
+} from "../validators/authValidator.js";
 import {
   normalizeName,
   normalizeEmail,
   hashPassword,
-  comparePassword
+  comparePassword,
 } from "../utils/authUtils.js";
+import { env } from "../config/env.js";
 
 export const userRegistration = async (req: Request, res: Response) => {
   try {
@@ -99,7 +103,6 @@ export const userRegistration = async (req: Request, res: Response) => {
   }
 };
 
-
 export const userLogin = async (req: Request, res: Response) => {
   try {
     const validation = validateLogin(req.body);
@@ -114,7 +117,7 @@ export const userLogin = async (req: Request, res: Response) => {
     const { email: rawEmail, password } = validation.data;
 
     const email = normalizeEmail(rawEmail);
-    const customer = await Customer.findOne({ email }).select("+password");;
+    const customer = await Customer.findOne({ email }).select("+password");
 
     if (!customer) {
       return res.status(401).json({
@@ -123,10 +126,7 @@ export const userLogin = async (req: Request, res: Response) => {
       });
     }
 
-    const isPasswordValid = await comparePassword(
-      password,
-      customer.password,
-    );
+    const isPasswordValid = await comparePassword(password, customer.password);
 
     if (!isPasswordValid) {
       return res.status(401).json({
@@ -135,7 +135,7 @@ export const userLogin = async (req: Request, res: Response) => {
       });
     }
 
-    const jwtSecret = process.env.JWT_SECRET;
+    const jwtSecret = env.JWT_SECRET;
 
     if (!jwtSecret) {
       console.error("JWT_SECRET is not configured.");
@@ -152,9 +152,10 @@ export const userLogin = async (req: Request, res: Response) => {
       },
       jwtSecret,
       {
-        expiresIn: (process.env.JWT_EXPIRES_IN ||
-          "1d") as NonNullable<jwt.SignOptions["expiresIn"]>,
-          algorithm: "HS256",
+        expiresIn: (env.JWT_EXPIRES_IN || "1d") as NonNullable<
+          jwt.SignOptions["expiresIn"]
+        >,
+        algorithm: "HS256",
       },
     );
 
