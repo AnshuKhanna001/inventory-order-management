@@ -9,6 +9,9 @@ import { authLimiter } from "./middleware/rateLimiter.js";
 import cors from "cors";
 import { env } from "./config/env.js";
 import { errorMiddleware } from "./middleware/errorMiddleware.js";
+import swaggerUi from "swagger-ui-express";
+import { swaggerPublicDocument } from "./config/swaggerPublic.js";
+import { swaggerAdminDocument } from "./config/swaggerAdmin.js";
 
 const PORT = env.PORT;
 
@@ -34,6 +37,17 @@ app.use("/api/auth", authLimiter, authRouter);
 app.use("/api/products", productRoutes);
 app.use("/api/orders", orderRouter);
 app.use("/api/admin/orders", adminOrderRouter);
+app.use(
+  "/api-docs/public",
+  swaggerUi.serveFiles(swaggerPublicDocument),
+  swaggerUi.setup(swaggerPublicDocument),
+);
+
+app.use(
+  "/api-docs/admin",
+  swaggerUi.serveFiles(swaggerAdminDocument),
+  swaggerUi.setup(swaggerAdminDocument),
+);
 
 app.use((req, res) => {
   res.status(404).json({
@@ -43,7 +57,6 @@ app.use((req, res) => {
 });
 
 app.use(errorMiddleware);
-
 
 try {
   await connectDB();

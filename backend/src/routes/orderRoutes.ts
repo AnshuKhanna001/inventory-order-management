@@ -17,6 +17,5 @@ orderRouter.get("/:id", authMiddleware, getOrderById);
 orderRouter.post("/preview", authMiddleware, orderPreview);
 orderRouter.post("/confirm", authMiddleware, orderConfirm);
 orderRouter.post("/:id/cancel",authMiddleware,cancelOrder)
-orderRouter.patch("/:id/status",authMiddleware,adminMiddleware,updateOrderStatus);
 
 export default orderRouter;
