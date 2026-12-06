@@ -1,7 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
+import Customer from "../models/Customer.js";
 
-export const authMiddleware = (
+export const authMiddleware = async (
   req: Request,
   res: Response,
   next: NextFunction,
@@ -37,7 +38,9 @@ export const authMiddleware = (
       });
     }
 
-    const decoded = jwt.verify(token, jwtSecret);
+    const decoded = jwt.verify(token, jwtSecret, {
+      algorithms: ["HS256"],
+    });
 
     if (typeof decoded === "string" || typeof decoded.sub !== "string") {
       return res.status(401).json({
@@ -46,7 +49,16 @@ export const authMiddleware = (
       });
     }
 
-    req.customerId = decoded.sub;
+    const customer = await Customer.findById(decoded.sub).select("_id");
+
+    if (!customer) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid authentication account.",
+      });
+    }
+
+    req.customerId = customer._id.toString();
 
     return next();
   } catch (error) {

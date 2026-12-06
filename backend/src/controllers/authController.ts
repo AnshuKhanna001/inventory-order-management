@@ -154,6 +154,7 @@ export const userLogin = async (req: Request, res: Response) => {
       {
         expiresIn: (process.env.JWT_EXPIRES_IN ||
           "1d") as NonNullable<jwt.SignOptions["expiresIn"]>,
+          algorithm: "HS256",
       },
     );
 

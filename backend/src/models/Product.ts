@@ -33,6 +33,8 @@ const productSchema = new mongoose.Schema(
   },
 );
 
+productSchema.index({ isActive: 1, _id: 1 });
+
 const Product = mongoose.model("Product", productSchema);
 
 export default Product;

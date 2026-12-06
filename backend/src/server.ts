@@ -4,6 +4,7 @@ import connectDB from "./config/db.js";
 import productRoutes from "./routes/productRoutes.js";
 import authRouter from "./routes/authRoutes.js";
 import orderRouter from "./routes/orderRoutes.js";
+import adminOrderRouter from "./routes/adminOrderRouter.js";
 
 const PORT = process.env.PORT
 
@@ -21,6 +22,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRouter);
 app.use("/api/products", productRoutes);
 app.use("/api/orders",orderRouter);
+app.use("/api/admin/orders", adminOrderRouter);
 
 try {
   await connectDB();

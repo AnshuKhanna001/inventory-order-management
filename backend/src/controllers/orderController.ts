@@ -7,8 +7,16 @@ import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import OrderModel from "../models/Order.js";
 import Customer from "../models/Customer.js";
+import Order from "../models/Order.js";
 import { pagination } from "../utils/pagination.js";
 import InventoryMovementModel from "../models/InventoryMovement.js";
+const orderStatuses = [
+  "pending",
+  "processing",
+  "shipped",
+  "delivered",
+  "cancelled",
+] as const;
 
 class OrderConflictError extends Error {}
 class OrderAuthenticationError extends Error {}
@@ -272,13 +280,6 @@ export const orderConfirm = async (req: Request, res: Response) => {
   } catch (error) {
     console.error("Order confirmation error:", error);
 
-    if (error instanceof Error) {
-      return res.status(409).json({
-        success: false,
-        message: error.message,
-      });
-    }
-
     if (error instanceof OrderConflictError) {
       return res.status(409).json({
         success: false,
@@ -292,6 +293,14 @@ export const orderConfirm = async (req: Request, res: Response) => {
         message: error.message,
       });
     }
+
+    if (error instanceof Error) {
+      return res.status(500).json({
+        success: false,
+        message: "An unexpected error occurred while confirming the order.",
+      });
+    }
+
     return res.status(500).json({
       success: false,
       message: "An unexpected error occurred while confirming the order.",
@@ -346,7 +355,7 @@ export const getOrdersByCustomerId = async (req: Request, res: Response) => {
     const customerOrders = await OrderModel.find({
       customer: customerId,
     })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(response.data.skip)
       .limit(response.data.limit);
 
@@ -632,6 +641,124 @@ export const updateOrderStatus = async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       message: "An unexpected error occurred while updating order status.",
+    });
+  }
+};
+
+export const getAllOrders = async (req: Request, res: Response) => {
+  try {
+    const allowedQueryParams = [
+      "page",
+      "limit",
+      "status",
+      "customerId",
+      "sort",
+    ];
+
+    const queryKeys = Object.keys(req.query);
+
+    const hasExtraParams = queryKeys.some(
+      (key) => !allowedQueryParams.includes(key),
+    );
+
+    if (hasExtraParams) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid query parameters.",
+      });
+    }
+
+    const pageValue = Number(req.query.page ?? 1);
+    const limitValue = Number(req.query.limit ?? 10);
+
+    const paginationResult = pagination(pageValue, limitValue);
+
+    if (!paginationResult.success) {
+      return res.status(400).json({
+        success: false,
+        message: paginationResult.message,
+      });
+    }
+
+    const { page, limit, skip } = paginationResult.data;
+
+    const status = req.query.status;
+    const customerId = req.query.customerId;
+    const sort = req.query.sort ?? "newest";
+
+    if (
+      status !== undefined &&
+      (typeof status !== "string" ||
+        !orderStatuses.includes(status as (typeof orderStatuses)[number]))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order status.",
+      });
+    }
+
+    if (
+      customerId !== undefined &&
+      (typeof customerId !== "string" ||
+        !mongoose.isObjectIdOrHexString(customerId))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid customer ID.",
+      });
+    }
+
+    if (typeof sort !== "string" || !["newest", "oldest"].includes(sort)) {
+      return res.status(400).json({
+        success: false,
+        message: "Sort must be newest or oldest.",
+      });
+    }
+
+    const filter: Record<string, unknown> = {};
+
+    if (status) {
+      filter.status = status;
+    }
+
+    if (customerId) {
+      filter.customer = new mongoose.Types.ObjectId(customerId);
+    }
+
+    const sortOrder = sort === "newest" ? -1 : 1;
+
+    const [orders, totalOrders] = await Promise.all([
+      Order.find(filter)
+        .select("-__v")
+        .populate("customer", "name email")
+        .sort({ createdAt: sortOrder, _id: sortOrder })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+
+      Order.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(totalOrders / limit);
+
+    return res.status(200).json({
+      success: true,
+      data: orders,
+      pagination: {
+        totalOrders,
+        currentPage: page,
+        totalPages,
+        limit,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
+    });
+  } catch (error) {
+    console.error("Get all orders error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error.",
     });
   }
 };
