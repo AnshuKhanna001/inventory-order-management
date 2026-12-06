@@ -165,44 +165,6 @@ export const createProduct = async (req: Request, res: Response) => {
       success: true,
       data: newProduct,
     });
-  } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
-      return res.status(400).json({
-        success: false,
-        error: "Validation Error",
-        message: error.message,
-      });
-    }
-
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === 11000
-    ) {
-      const keyValue =
-        "keyValue" in error &&
-        typeof error.keyValue === "object" &&
-        error.keyValue !== null
-          ? error.keyValue
-          : {};
-
-      const duplicateField = Object.keys(keyValue)[0] ?? "field";
-
-      return res.status(409).json({
-        success: false,
-        error: "Duplicate Value Error",
-        message: `A product with that ${duplicateField} already exists.`,
-      });
-    }
-
-    console.error("Error creating product:", error);
-
-    return res.status(500).json({
-      success: false,
-      error: "Server Error",
-      message: "An unexpected error occurred while creating the product.",
-    });
   } finally {
     if (session) {
       await session.endSession();
@@ -211,7 +173,6 @@ export const createProduct = async (req: Request, res: Response) => {
 };
 
 export const getProducts = async (req: Request, res: Response) => {
-  try {
     const rawPage = req.query.page;
     const rawLimit = req.query.limit;
     const search = req.query.search;
@@ -272,19 +233,9 @@ export const getProducts = async (req: Request, res: Response) => {
       },
       result: products,
     });
-  } catch (error) {
-    console.error("Error fetching  product:", error);
-
-    return res.status(500).json({
-      success: false,
-      error: "Server Error",
-      message: "An unexpected error occurred while fetching products.",
-    });
-  }
 };
 
 export const getProductById = async (req: Request, res: Response) => {
-  try {
     const id = req.params.id;
 
     if (typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id)) {
@@ -309,19 +260,9 @@ export const getProductById = async (req: Request, res: Response) => {
       success: true,
       result: product,
     });
-  } catch (error) {
-    console.error("Error fetching  product:", error);
-
-    return res.status(500).json({
-      success: false,
-      error: "Server Error",
-      message: "An unexpected error occurred while fetching the product.",
-    });
-  }
 };
 
 export const updateProductById = async (req: Request, res: Response) => {
-  try {
     const id = req.params.id;
     const productDetail = req.body;
     const updates: Record<string, unknown> = {};
@@ -374,7 +315,7 @@ export const updateProductById = async (req: Request, res: Response) => {
       { _id: id, isActive: true },
       updates,
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       },
     );
@@ -389,26 +330,9 @@ export const updateProductById = async (req: Request, res: Response) => {
       success: true,
       result: updatedProduct,
     });
-  } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
-      return res.status(400).json({
-        success: false,
-        error: "Validation Error",
-        message: error.message,
-      });
-    }
-    console.error("Error updating  product:", error);
-
-    return res.status(500).json({
-      success: false,
-      error: "Server Error",
-      message: "An unexpected error occurred while updating the product.",
-    });
-  }
 };
 
 export const deleteProductById = async (req: Request, res: Response) => {
-  try {
     const id = req.params.id;
     if (typeof id !== "string" || !mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
@@ -421,7 +345,7 @@ export const deleteProductById = async (req: Request, res: Response) => {
       { _id: id, isActive: true },
       { isActive: false },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       },
     );
@@ -438,15 +362,6 @@ export const deleteProductById = async (req: Request, res: Response) => {
       message: "Product deactivated successfully",
       result: deletedProduct,
     });
-  } catch (error) {
-    console.error("Error deleting product:", error);
-
-    return res.status(500).json({
-      success: false,
-      error: "Server Error",
-      message: "An unexpected error occurred while deleting the product.",
-    });
-  }
 };
 
 export const adjustProductStock = async (req: Request, res: Response) => {
@@ -616,13 +531,6 @@ export const adjustProductStock = async (req: Request, res: Response) => {
       success: true,
       message: "Inventory adjusted successfully.",
       data: result.product,
-    });
-  } catch (error) {
-    console.error("Inventory adjustment error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "An unexpected error occurred while adjusting inventory.",
     });
   } finally {
     if (session) {

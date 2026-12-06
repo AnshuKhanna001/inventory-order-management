@@ -8,6 +8,7 @@ import adminOrderRouter from "./routes/adminOrderRouter.js";
 import { authLimiter } from "./middleware/rateLimiter.js";
 import cors from "cors";
 import { env } from "./config/env.js";
+import { errorMiddleware } from "./middleware/errorMiddleware.js";
 
 const PORT = env.PORT;
 
@@ -33,6 +34,16 @@ app.use("/api/auth", authLimiter, authRouter);
 app.use("/api/products", productRoutes);
 app.use("/api/orders", orderRouter);
 app.use("/api/admin/orders", adminOrderRouter);
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route ${req.originalUrl} not found.`,
+  });
+});
+
+app.use(errorMiddleware);
+
 
 try {
   await connectDB();
