@@ -1,5 +1,6 @@
 
 import { ThemeToggle } from "./theme-toggle";
+import CartLink from "./cart-link";
 
 export function Navbar() {
   return (
@@ -29,12 +30,7 @@ export function Navbar() {
         <div className="flex items-center gap-5">
           <ThemeToggle />
 
-          <a
-            href="/cart"
-            className="text-sm hover:text-foreground/70"
-          >
-            Cart
-          </a>
+          <CartLink />
 
           <a
             href="/login"

@@ -1,16 +1,14 @@
-
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { Navbar } from "../../components/navbar";
 import { getProductById } from "../../lib/product-api";
+import { AddToCartButton } from "../../components/add-to-cart-button";
 
 interface ProductPageProps {
   params: Promise<{ id: string }>;
 }
 
-async function ProductDetails({
-  params,
-}: ProductPageProps) {
+async function ProductDetails({ params }: ProductPageProps) {
   const { id } = await params;
 
   let product;
@@ -20,8 +18,6 @@ async function ProductDetails({
   } catch {
     notFound();
   }
-
-  const isInStock = product.stock > 0;
 
   return (
     <section className="mx-auto grid max-w-7xl grid-cols-1 gap-12 px-6 py-16 md:grid-cols-2 md:py-24">
@@ -48,18 +44,6 @@ async function ProductDetails({
           ₹{product.price.toLocaleString("en-IN")}
         </p>
 
-        <div className="mt-6">
-          <span
-            className={`rounded-full px-4 py-2 text-sm font-medium ${
-              isInStock
-                ? "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-400"
-                : "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400"
-            }`}
-          >
-            {isInStock ? "In stock" : "Out of stock"}
-          </span>
-        </div>
-
         <div className="mt-8 border-t border-foreground/10 pt-6">
           <h2 className="text-sm font-semibold">Description</h2>
 
@@ -68,13 +52,7 @@ async function ProductDetails({
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={!isInStock}
-          className="mt-10 w-full rounded-full bg-foreground px-7 py-4 text-sm font-semibold text-background transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {isInStock ? "Add to cart" : "Out of stock"}
-        </button>
+        <AddToCartButton product={product} />
       </div>
     </section>
   );
