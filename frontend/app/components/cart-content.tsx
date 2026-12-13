@@ -1,16 +1,10 @@
-
 "use client";
 
 import Link from "next/link";
 import { useCart } from "../context/cart-context";
 
 export default function CartContent() {
-  const {
-    cart,
-    updateQuantity,
-    removeFromCart,
-    clearCart,
-  } = useCart();
+  const { cart, updateQuantity, removeFromCart, clearCart } = useCart();
 
   const subtotal = cart.reduce((total, item) => {
     return total + item.price * item.quantity;
@@ -101,9 +95,7 @@ export default function CartContent() {
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() =>
-                    updateQuantity(item._id, item.quantity - 1)
-                  }
+                  onClick={() => updateQuantity(item._id, item.quantity - 1)}
                   disabled={item.quantity <= 1}
                   aria-label={`Decrease quantity of ${item.name}`}
                   className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-200 text-lg hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-neutral-800"
@@ -117,9 +109,7 @@ export default function CartContent() {
 
                 <button
                   type="button"
-                  onClick={() =>
-                    updateQuantity(item._id, item.quantity + 1)
-                  }
+                  onClick={() => updateQuantity(item._id, item.quantity + 1)}
                   disabled={item.quantity >= item.stock}
                   aria-label={`Increase quantity of ${item.name}`}
                   className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-200 text-lg hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:hover:bg-neutral-800"
@@ -174,13 +164,12 @@ export default function CartContent() {
             Shipping and taxes will be calculated at checkout.
           </p>
 
-          <button
-            type="button"
-            disabled
-            className="mt-7 w-full cursor-not-allowed rounded-full bg-foreground px-6 py-3 text-sm font-semibold text-background opacity-50"
+          <Link
+            href="/checkout"
+            className="mt-7 block w-full rounded-full bg-foreground px-6 py-3 text-center text-sm font-semibold text-background transition-opacity hover:opacity-80"
           >
-            Checkout coming soon
-          </button>
+            Proceed to Checkout
+          </Link>
 
           <Link
             href="/products"

@@ -3,6 +3,7 @@ import { Navbar } from "./components/navbar";
 import { Hero } from "./components/hero";
 import { ProductCard } from "./components/product-card";
 import { getProducts } from "./lib/product-api";
+import Link from "next/link";
 
 async function FeaturedProducts() {
   const products = await getProducts();
@@ -27,12 +28,12 @@ async function FeaturedProducts() {
           </p>
         </div>
 
-        <a
+        <Link
           href="/products"
           className="text-sm font-medium text-foreground/70 transition-colors hover:text-foreground"
         >
           View all products →
-        </a>
+        </Link>
       </div>
 
       {products.length === 0 ? (

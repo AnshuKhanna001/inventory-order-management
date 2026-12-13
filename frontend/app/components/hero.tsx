@@ -1,3 +1,4 @@
+import Link from "next/link";
 
 export function Hero() {
   return (
@@ -21,12 +22,12 @@ export function Hero() {
           </p>
 
           <div className="mt-9 flex flex-wrap items-center gap-4">
-            <a
+            <Link
               href="/products"
               className="rounded-full bg-foreground px-7 py-3.5 text-sm font-medium text-background transition-opacity hover:opacity-80"
             >
               Shop now
-            </a>
+            </Link>
 
             <a
               href="#featured"

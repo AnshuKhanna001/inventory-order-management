@@ -1,7 +1,6 @@
 
 import { API_URL } from "./api";
 
-// Preview request
 export interface OrderPreviewRequest {
   items: {
     productId: string;
@@ -9,7 +8,6 @@ export interface OrderPreviewRequest {
   }[];
 }
 
-// Preview response item
 export interface OrderPreviewItem {
   productId: string;
   productName: string;
@@ -19,9 +17,9 @@ export interface OrderPreviewItem {
   lineTotal: number;
 }
 
-// Preview response
 export interface OrderPreviewResponse {
   success: boolean;
+  message: string;
   data: {
     items: OrderPreviewItem[];
     unavailableItems: unknown[];
@@ -29,7 +27,6 @@ export interface OrderPreviewResponse {
   };
 }
 
-// Confirmation request
 export interface OrderConfirmRequest {
   items: {
     productId: string;
@@ -39,54 +36,162 @@ export interface OrderConfirmRequest {
   }[];
 }
 
-// Confirmation response
+export interface ConfirmedOrderItem {
+  product: string;
+  productName: string;
+  requestedQuantity: number;
+  quantity: number;
+  price: number;
+}
+
+export interface ConfirmedOrder {
+  _id: string;
+  customer: string;
+  items: ConfirmedOrderItem[];
+  totalAmount: number;
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+  __v?: number;
+}
+
 export interface OrderConfirmResponse {
   success: boolean;
   message: string;
-  data: Record<string, unknown>;
+  data: ConfirmedOrder;
 }
 
-// Common API error handling
-async function handleResponse<T>(response: Response): Promise<T> {
-  const data = await response.json();
+export type OrderStatus =
+  | "pending"
+  | "processing"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
 
-  if (!response.ok) {
-    throw new Error(data.message || "Something went wrong");
+export interface OrderPagination {
+  currentPage: number;
+  limit: number;
+  totalOrders: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface OrderHistoryResponse {
+  success: boolean;
+  pagination: OrderPagination;
+  result: ConfirmedOrder[];
+}
+
+export interface OrderDetailsResponse {
+  success: boolean;
+  message: string;
+  data: ConfirmedOrder;
+}
+
+interface ApiErrorResponse {
+  success: false;
+  message: string;
+}
+
+async function handleResponse<T>(
+  response: Response,
+): Promise<T> {
+  const body = await response.json().catch(() => null);
+
+  if (!response.ok || !body?.success) {
+    const error = body as ApiErrorResponse | null;
+
+    throw new Error(
+      error?.message || "Something went wrong.",
+    );
   }
 
-  return data as T;
+  return body as T;
 }
 
-// Preview order
-export async function previewOrder(
+async function authRequest<T>(
+  path: string,
+  token: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      ...options.headers,
+      Authorization: `Bearer ${token}`,
+      ...(options.body
+        ? { "Content-Type": "application/json" }
+        : {}),
+    },
+  });
+
+  return handleResponse<T>(response);
+}
+
+// Generate order preview.
+export function previewOrder(
   payload: OrderPreviewRequest,
-  token: string
+  token: string,
 ): Promise<OrderPreviewResponse> {
-  const response = await fetch(`${API_URL}/orders/preview`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+  return authRequest<OrderPreviewResponse>(
+    "/orders/preview",
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
-
-  return handleResponse<OrderPreviewResponse>(response);
+  );
 }
 
-// Confirm order
-export async function confirmOrder(
+// Confirm order.
+export function confirmOrder(
   payload: OrderConfirmRequest,
-  token: string
+  token: string,
 ): Promise<OrderConfirmResponse> {
-  const response = await fetch(`${API_URL}/orders/confirm`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+  return authRequest<OrderConfirmResponse>(
+    "/orders/confirm",
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+  );
+}
 
-  return handleResponse<OrderConfirmResponse>(response);
+// Fetch customer's order history.
+export function getMyOrders(
+  token: string,
+  page = 1,
+  limit = 10,
+): Promise<OrderHistoryResponse> {
+  return authRequest<OrderHistoryResponse>(
+    `/orders?page=${page}&limit=${limit}`,
+    token,
+  );
+}
+
+// Fetch individual order details.
+export function getOrderById(
+  id: string,
+  token: string,
+): Promise<OrderDetailsResponse> {
+  return authRequest<OrderDetailsResponse>(
+    `/orders/${encodeURIComponent(id)}`,
+    token,
+  );
+}
+
+// Cancel an order.
+export function cancelOrder(
+  id: string,
+  token: string,
+): Promise<OrderDetailsResponse> {
+  return authRequest<OrderDetailsResponse>(
+    `/orders/${encodeURIComponent(id)}/cancel`,
+    token,
+    {
+      method: "POST",
+    },
+  );
 }

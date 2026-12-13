@@ -1,4 +1,5 @@
 
+import Link from "next/link";
 import type { Product } from "../lib/product-api";
 import { AddToCartButton } from "./add-to-cart-button";
 
@@ -45,12 +46,12 @@ export function ProductCard({ product }: ProductCardProps) {
             ₹{product.price.toLocaleString("en-IN")}
           </p>
 
-          <a
+          <Link
             href={`/products/${product._id}`}
             className="text-sm font-medium text-neutral-600 transition-colors hover:text-black dark:text-neutral-300 dark:hover:text-white"
           >
             View details →
-          </a>
+          </Link>
         </div>
 
         <AddToCartButton product={product} />

@@ -5,6 +5,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../../context/auth-context";
 
+function getRedirectPath() {
+  const redirect = new URLSearchParams(window.location.search).get("redirect");
+
+  // Allow only internal application paths.
+  if (redirect?.startsWith("/") && !redirect.startsWith("//")) {
+    return redirect;
+  }
+
+  return "/";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { login, isAuthenticated, isLoading } = useAuth();
@@ -15,7 +26,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      router.replace("/");
+      router.replace(getRedirectPath());
     }
   }, [isAuthenticated, isLoading, router]);
 
@@ -26,7 +37,7 @@ export default function LoginPage() {
 
     try {
       await login(email.trim(), password);
-      router.push("/");
+      router.replace(getRedirectPath());
       router.refresh();
     } catch (requestError) {
       setError(
@@ -43,10 +54,7 @@ export default function LoginPage() {
     <main className="min-h-screen bg-background px-6 text-foreground">
       <div className="mx-auto flex min-h-screen max-w-7xl items-center justify-center py-12">
         <section className="w-full max-w-md rounded-2xl border border-foreground/10 bg-background p-8 shadow-sm">
-          <Link
-            href="/"
-            className="text-xl font-bold tracking-tight"
-          >
+          <Link href="/" className="text-xl font-bold tracking-tight">
             StockFlow.
           </Link>
 
@@ -70,10 +78,7 @@ export default function LoginPage() {
             )}
 
             <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-sm font-medium"
-              >
+              <label htmlFor="email" className="mb-2 block text-sm font-medium">
                 Email
               </label>
               <input
