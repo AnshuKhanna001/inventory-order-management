@@ -4,6 +4,7 @@ export type AuthCustomer = {
   id: string;
   name: string;
   email: string;
+  role: "customer" | "admin";
 };
 
 type ApiResponse<T> = {
@@ -42,9 +43,9 @@ async function authRequest<T>(
     throw new Error("Unable to connect to the server. Please try again.");
   }
 
-  const body = (await response.json().catch(() => null)) as
-    | ApiResponse<T>
-    | null;
+  const body = (await response
+    .json()
+    .catch(() => null)) as ApiResponse<T> | null;
 
   if (!response.ok || !body?.success) {
     throw new Error(body?.message || body?.error || "Something went wrong.");
@@ -71,20 +72,18 @@ export function register(name: string, email: string, password: string) {
   });
 }
 
-export async function verifyToken(token: string) {
-  let response: Response;
+export async function verifyToken(token: string): Promise<AuthCustomer> {
+  const response = await fetch(`${API_URL}/auth/me`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
 
-  try {
-    response = await fetch(`${API_URL}/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-  } catch {
-    throw new Error("Unable to verify your session.");
+  const body: ApiResponse<AuthCustomer> = await response.json();
+
+  if (!response.ok || !body.success || !body.data) {
+    throw new Error(body.message || "Token verification failed.");
   }
 
-  if (!response.ok) {
-    throw new Error("Your session has expired. Please log in again.");
-  }
+  return body.data;
 }

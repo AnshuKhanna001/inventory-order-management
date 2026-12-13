@@ -26,12 +26,23 @@ export function AuthNav() {
   if (isAuthenticated) {
     return (
       <div className="flex items-center gap-4">
-        <Link
-          href="/orders"
-          className="text-sm font-medium text-foreground/70 hover:text-foreground"
-        >
-          My Orders
-        </Link>
+        {customer?.role === "admin" && (
+          <Link
+            href="/admin"
+            className="text-sm font-medium text-foreground/70 hover:text-foreground"
+          >
+            Admin
+          </Link>
+        )}
+
+        {customer?.role === "customer" && (
+          <Link
+            href="/orders"
+            className="text-sm font-medium text-foreground/70 hover:text-foreground"
+          >
+            My Orders
+          </Link>
+        )}
 
         <span className="hidden text-sm text-foreground/70 sm:inline">
           Hi, {customer?.name}
